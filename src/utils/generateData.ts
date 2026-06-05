@@ -9,7 +9,7 @@ export const generateFakeData = (
   endTime: string,
   startTemp: number,
   targetTemp: number,
-  delayMinutes: number,
+  dropDurationMinutes: number, // Вернули плавный спуск
   variance: number,
   manualPoints: { time: string; temp: number }[],
 ): ChartDataPoint[] => {
@@ -31,87 +31,86 @@ export const generateFakeData = (
   const dataMap = new Map<string, ChartDataPoint>();
 
   let currentTemp = startTemp;
-  const totalActiveTime = endMin - (startMin + delayMinutes);
+  const totalDrop = startTemp - targetTemp;
 
-  let phase: "DELAY" | "COOLING" | "HEATING" = "DELAY";
-  let nextActionMin = startMin + delayMinutes;
+  // Коридор термостата (например, дно -22, потолок -20)
+  const minTemp = targetTemp;
+  const maxTemp = targetTemp + Math.abs(variance);
+
+  let phase: "COOLDOWN" | "THERMOSTAT" = "COOLDOWN";
+  let isCooling = false; // Для фазы термостата
+  let nextChangeMin = startMin;
 
   for (let m = startMin; m <= endMin; m++) {
-    let isManual = false;
-    const timeStr = formatTime(m);
+    if (phase === "COOLDOWN") {
+      if (m < startMin + dropDurationMinutes) {
+        // Плавный спуск (линейная интерполяция)
+        const progress = (m - startMin) / Math.max(1, dropDurationMinutes);
+        currentTemp = startTemp - totalDrop * progress;
 
-    // Ищем, не задал ли пользователь температуру на эту конкретную минуту
-    const manualPt = manualPoints.find((p) => p.time === timeStr);
-
-    if (manualPt) {
-      // 1. Ручная точка: Перехватываем управление
-      currentTemp = manualPt.temp;
-      isManual = true;
-
-      if (phase === "DELAY") {
-        // Если точка поставлена во время стартовой задержки — прерываем полку
-        // и переходим в фазу охлаждения (компрессор включился раньше)
-        phase = "COOLING";
+        // Добавляем микро-шум, чтобы линия не была искусственно идеальной
+        currentTemp += (Math.random() - 0.5) * 0.4;
+      } else {
+        // Время охлаждения вышло, переключаемся в режим удержания (термостат)
+        phase = "THERMOSTAT";
+        currentTemp = minTemp;
+        isCooling = false; // Начинаем с нагрева
+        nextChangeMin = m + Math.floor(Math.random() * 2) + 1;
       }
+    }
 
-      // Сбрасываем таймер, чтобы следующий шаг отталкивался уже от новой цифры
-      nextActionMin = m + 1;
-    } else {
-      // 2. Стандартная автогенерация
-      if (phase === "DELAY") {
-        currentTemp = startTemp;
-        if (m >= nextActionMin) {
-          phase = "COOLING";
-        }
-      } else if (phase === "COOLING") {
-        currentTemp -= 1.0 + Math.random() * 0.5;
-
-        const bottomLimit = targetTemp - Math.abs(variance);
-        const targetBottom = bottomLimit + Math.floor(Math.random() * 3) * 0.5;
-
-        if (currentTemp <= targetBottom) {
-          currentTemp = targetBottom;
-          phase = "HEATING";
-          nextActionMin = m + Math.floor(Math.random() * 2) + 1;
-        }
-      } else if (phase === "HEATING") {
-        if (m >= nextActionMin) {
-          const riseAmount = (Math.floor(Math.random() * 2) + 1) * 0.5;
-          currentTemp += riseAmount;
-
-          const progress =
-            (m - (startMin + delayMinutes)) / Math.max(1, totalActiveTime);
-          let initialPeak =
-            startTemp < targetTemp ? targetTemp : startTemp - 1.0;
-          const finalPeak = targetTemp + Math.abs(variance) / 2;
-          if (initialPeak < finalPeak) initialPeak = finalPeak;
-
-          const currentMaxPeak =
-            initialPeak - (initialPeak - finalPeak) * progress;
-
-          if (currentTemp >= currentMaxPeak) {
-            currentTemp = Math.round(currentMaxPeak * 2) / 2;
-            phase = "COOLING";
+    if (phase === "THERMOSTAT") {
+      if (m >= nextChangeMin) {
+        if (isCooling) {
+          // Компрессор включен: быстро сбрасываем температуру (по 1-1.5 градуса в мин)
+          currentTemp -= 0.5 + Math.random() * 0.5;
+          if (currentTemp <= minTemp) {
+            currentTemp = minTemp;
+            isCooling = false; // Переключаемся на нагрев
+            // Сидим на самом дне 1-2 минуты (острый V-образный вырез)
+            nextChangeMin = m + Math.floor(Math.random() * 2) + 1;
           } else {
-            nextActionMin = m + Math.floor(Math.random() * 4) + 4;
+            nextChangeMin = m + 1; // Продолжаем падать каждую минуту
+          }
+        } else {
+          // Компрессор выключен: медленно нагреваемся (полками по 0.5 градуса)
+          currentTemp += 0.5;
+          if (currentTemp >= maxTemp) {
+            currentTemp = maxTemp;
+            isCooling = true; // Переключаемся на охлаждение
+            // Держимся на пике 2-4 минуты
+            nextChangeMin = m + Math.floor(Math.random() * 3) + 2;
+          } else {
+            // Держим промежуточную ступеньку 3-5 минут
+            nextChangeMin = m + Math.floor(Math.random() * 3) + 3;
           }
         }
       }
     }
 
-    // Округляем до 0.5 для сохранения строгого шага датчика
+    // Жестко округляем до 0.5, чтобы график рисовался ровными ступенями
     let snappedTemp = Math.round(currentTemp * 2) / 2;
 
-    // Защита дна действует только на автогенерацию. Если ты вручную вобьешь -30, алгоритм это съест.
-    if (!isManual && snappedTemp < targetTemp - Math.abs(variance) - 0.5) {
-      snappedTemp = targetTemp - Math.abs(variance);
-      phase = "HEATING"; // Принудительно отталкиваемся от дна
+    // Проверка на ручные точки
+    let isManual = false;
+    const timeStr = formatTime(m);
+    const manualPt = manualPoints.find((p) => p.time === timeStr);
+
+    if (manualPt) {
+      snappedTemp = Math.round(manualPt.temp * 2) / 2;
+      isManual = true;
+      // Если задали точку вручную, подстраиваем внутреннюю температуру под нее,
+      // чтобы алгоритм не делал резких скачков обратно на следующем шаге
+      currentTemp = snappedTemp;
+    }
+
+    // Защита от вылетов: термостат никогда не пробьет свой коридор
+    if (!isManual && phase === "THERMOSTAT") {
+      if (snappedTemp < minTemp) snappedTemp = minTemp;
+      if (snappedTemp > maxTemp) snappedTemp = maxTemp;
     }
 
     dataMap.set(timeStr, { time: timeStr, temp: snappedTemp, isManual });
-
-    // Синхронизируем базовую температуру с итоговой, чтобы алгоритм не сбивался
-    currentTemp = snappedTemp;
   }
 
   const getAbsoluteMinutes = (timeStr: string) => {
