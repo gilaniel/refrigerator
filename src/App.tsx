@@ -214,7 +214,11 @@ export default function App() {
                         {pt.temp}°C
                       </span>
                       <button
-                        onClick={() => store.removeManualPoint(idx)}
+                        onClick={() => {
+                          store.removeManualPoint(idx);
+                          setNewPointTemp(0);
+                          store.generateChart();
+                        }}
                         className="text-red-500 hover:text-red-700 text-xs font-medium"
                       >
                         Удалить
