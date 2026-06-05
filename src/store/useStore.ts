@@ -12,7 +12,7 @@ interface AppState {
   endTime: string;
   startTemp: number;
   targetTemp: number;
-  delayMinutes: number; // Изменено
+  dropDuration: number; // Вернули обратно
   variance: number;
   manualPoints: ManualPoint[];
   chartData: ChartDataPoint[];
@@ -28,9 +28,9 @@ export const useStore = create<AppState>((set, get) => ({
   startTime: "04:00",
   endTime: "08:00",
   startTemp: -15,
-  targetTemp: -20,
-  delayMinutes: 40, // Первые 40 минут будет прямая линия на -15°C
-  variance: 2,
+  targetTemp: -22, // Дно графика
+  dropDuration: 40, // 40 минут будем плавно ползти вниз до -22
+  variance: 2, // Разброс будет от -22 до -20 (две "свечки")
   manualPoints: [],
   chartData: [],
 
@@ -52,7 +52,7 @@ export const useStore = create<AppState>((set, get) => ({
       endTime,
       startTemp,
       targetTemp,
-      delayMinutes,
+      dropDuration,
       variance,
       manualPoints,
     } = get();
@@ -62,7 +62,7 @@ export const useStore = create<AppState>((set, get) => ({
       endTime,
       startTemp,
       targetTemp,
-      delayMinutes,
+      dropDuration,
       variance,
       manualPoints,
     );

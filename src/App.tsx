@@ -120,6 +120,7 @@ export default function App() {
                   </label>
                   <input
                     type="number"
+                    min={-99}
                     value={store.startTemp}
                     onChange={(e) =>
                       store.setField("startTemp", Number(e.target.value))
@@ -145,20 +146,20 @@ export default function App() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-sm text-gray-600 mb-1">
-                    Задержка старта (мин)
+                    Охлаждение (мин)
                   </label>
                   <input
                     type="number"
-                    value={store.delayMinutes}
+                    value={store.dropDuration}
                     onChange={(e) =>
-                      store.setField("delayMinutes", Number(e.target.value))
+                      store.setField("dropDuration", Number(e.target.value))
                     }
                     className="w-full border border-gray-300 rounded-md p-2 text-sm"
                   />
                 </div>
                 <div>
                   <label className="block text-sm text-gray-600 mb-1">
-                    Разброс (±t°C)
+                    Шум (+t°C)
                   </label>
                   <input
                     type="number"
